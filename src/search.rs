@@ -160,7 +160,7 @@ fn decode_common_entities(text: &str) -> String {
         .replace("&apos;", "'")
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Clone, serde::Deserialize)]
 struct JobListing {
     title: String,
     company_name: String,
@@ -204,8 +204,12 @@ async fn search_jobs(
         listings.extend(response.data);
     }
 
+    Ok(filter_jobs(listings, query, remote_only))
+}
+
+fn filter_jobs(listings: Vec<JobListing>, query: &str, remote_only: bool) -> Vec<JobListing> {
     let needle = query.to_lowercase();
-    Ok(listings
+    listings
         .into_iter()
         .filter(|job| !remote_only || job.remote)
         .filter(|job| {
@@ -213,5 +217,91 @@ async fn search_jobs(
                 || job.company_name.to_lowercase().contains(&needle)
                 || job.location.to_lowercase().contains(&needle)
         })
-        .collect())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job(title: &str, company_name: &str, location: &str, remote: bool) -> JobListing {
+        JobListing {
+            title: title.to_string(),
+            company_name: company_name.to_string(),
+            location: location.to_string(),
+            url: "https://example.com/job".to_string(),
+            remote,
+            description: String::new(),
+            tags: Vec::new(),
+            job_types: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn filter_jobs_matches_title_case_insensitively() {
+        let listings = vec![
+            job("Senior Engineer", "Acme", "Berlin", false),
+            job("Sales Rep", "Acme", "Berlin", false),
+        ];
+
+        let results = filter_jobs(listings, "engineer", false);
+
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].title, "Senior Engineer");
+    }
+
+    #[test]
+    fn filter_jobs_matches_company_and_location_too() {
+        let listings = vec![
+            job("Role A", "Flix", "Remote", false),
+            job("Role B", "Other", "Berlin", false),
+        ];
+
+        assert_eq!(filter_jobs(listings.clone(), "flix", false).len(), 1);
+        assert_eq!(filter_jobs(listings, "berlin", false).len(), 1);
+    }
+
+    #[test]
+    fn filter_jobs_empty_query_matches_everything() {
+        let listings = vec![
+            job("Role A", "Acme", "Berlin", false),
+            job("Role B", "Acme", "Munich", true),
+        ];
+
+        assert_eq!(filter_jobs(listings, "", false).len(), 2);
+    }
+
+    #[test]
+    fn filter_jobs_remote_only_excludes_non_remote() {
+        let listings = vec![
+            job("Role A", "Acme", "Berlin", false),
+            job("Role B", "Acme", "Munich", true),
+        ];
+
+        let results = filter_jobs(listings, "", true);
+
+        assert_eq!(results.len(), 1);
+        assert!(results[0].remote);
+    }
+
+    #[test]
+    fn description_snippet_strips_tags_and_decodes_entities() {
+        let html = "<p>Salary: <strong>&#x26;120,000</strong>&nbsp;OTE</p>";
+        assert_eq!(description_snippet(html, 100), "Salary: &120,000 OTE");
+    }
+
+    #[test]
+    fn description_snippet_truncates_long_text() {
+        let html = "a".repeat(300);
+        let snippet = description_snippet(&html, 200);
+
+        assert_eq!(snippet.chars().count(), 201); // 200 chars + the ellipsis
+        assert!(snippet.ends_with('…'));
+    }
+
+    #[test]
+    fn description_snippet_collapses_whitespace() {
+        let html = "line one\n\n   line   two";
+        assert_eq!(description_snippet(html, 100), "line one line two");
+    }
 }
