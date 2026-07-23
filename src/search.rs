@@ -47,7 +47,23 @@ async fn job_search() -> Result {
 
 #[shard]
 async fn job_results(cx: &Cx, query: String) -> Result {
-    let jobs = search_jobs(cx, &query).await?;
+    if query.trim().is_empty() {
+        return view! { <p>"Start typing to search jobs."</p> };
+    }
+
+    let jobs = match search_jobs(cx, &query).await {
+        Ok(jobs) => jobs,
+        Err(_) => {
+            return view! {
+                <p>"Something went wrong loading results. Try again."</p>
+            };
+        }
+    };
+
+    if jobs.is_empty() {
+        return view! { <p>"No jobs found for \"" (query) "\"."</p> };
+    }
+
     view! {
         <ul>
             for job in jobs {
@@ -55,6 +71,15 @@ async fn job_results(cx: &Cx, query: String) -> Result {
                     <a href=(&job.url)>(&job.title)</a>
                     " — " (&job.company_name)
                     " (" (&job.location) ")"
+                    if job.remote {
+                        " · Remote"
+                    }
+                    if !job.job_types.is_empty() {
+                        " · " (job.job_types.join(", "))
+                    }
+                    if !job.tags.is_empty() {
+                        <div>"Tags: " (job.tags.join(", "))</div>
+                    }
 
                     <form method="post" action="/saved-jobs">
                         <input type="hidden" name="title" value=(&job.title)>
@@ -75,6 +100,11 @@ struct JobListing {
     company_name: String,
     location: String,
     url: String,
+    remote: bool,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    job_types: Vec<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -86,9 +116,6 @@ struct JobBoardResponse {
 // directly returns the same unfiltered top-100 listings regardless of the
 // term), so we fetch the recent listings and filter locally instead.
 async fn search_jobs(_cx: &Cx, query: &str) -> anyhow::Result<Vec<JobListing>> {
-    if query.trim().is_empty() {
-        return Ok(Vec::new());
-    }
     let response: JobBoardResponse = reqwest::Client::new()
         .get(ARBEITNOW_API)
         .send()
