@@ -31,6 +31,7 @@ async fn home() -> Result {
 async fn job_search() -> Result {
     view! {
         signal query = String::new();
+        signal refresh_nonce = 0.0;
 
         <div>
             <input
@@ -39,17 +40,18 @@ async fn job_search() -> Result {
                 :value=$(query.get())
                 @input=$(|e: Event| query.set(e.target.value))
             >
+            <button @click=$(|_e| refresh_nonce.set(refresh_nonce.get() + 1.0))>
+                "Refresh"
+            </button>
 
-            job_results(query: $(query.get()))
+            job_results(query: $(query.get()), refresh_nonce: $(refresh_nonce.get()))
         </div>
     }
 }
 
 #[shard]
-async fn job_results(cx: &Cx, query: String) -> Result {
-    if query.trim().is_empty() {
-        return view! { <p>"Start typing to search jobs."</p> };
-    }
+async fn job_results(cx: &Cx, query: String, refresh_nonce: f64) -> Result {
+    let _ = refresh_nonce; // included only to make the Refresh button re-trigger this shard
 
     let jobs = match search_jobs(cx, &query).await {
         Ok(jobs) => jobs,
@@ -80,6 +82,7 @@ async fn job_results(cx: &Cx, query: String) -> Result {
                     if !job.tags.is_empty() {
                         <div>"Tags: " (job.tags.join(", "))</div>
                     }
+                    <p>(description_snippet(&job.description, 200))</p>
 
                     <form method="post" action="/saved-jobs">
                         <input type="hidden" name="title" value=(&job.title)>
@@ -94,6 +97,42 @@ async fn job_results(cx: &Cx, query: String) -> Result {
     }
 }
 
+// Strips HTML tags from the API's rich-text description and collapses
+// whitespace, giving a plain-text preview safe to interpolate as text
+// (never rendered as raw HTML).
+fn description_snippet(html: &str, max_chars: usize) -> String {
+    let mut text = String::new();
+    let mut in_tag = false;
+    for ch in html.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => text.push(ch),
+            _ => {}
+        }
+    }
+
+    let text = decode_common_entities(&text);
+    let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() > max_chars {
+        let truncated: String = text.chars().take(max_chars).collect();
+        format!("{truncated}…")
+    } else {
+        text
+    }
+}
+
+fn decode_common_entities(text: &str) -> String {
+    text.replace("&nbsp;", " ")
+        .replace("&amp;", "&")
+        .replace("&#x26;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+}
+
 #[derive(serde::Deserialize)]
 struct JobListing {
     title: String,
@@ -101,6 +140,7 @@ struct JobListing {
     location: String,
     url: String,
     remote: bool,
+    description: String,
     #[serde(default)]
     tags: Vec<String>,
     #[serde(default)]
