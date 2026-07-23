@@ -37,6 +37,7 @@ async fn job_search() -> Result {
         // uses the same binding mechanism proven to work for text input.
         signal remote_filter = "all".to_string();
         signal refresh_nonce = 0.0;
+        signal pages = 1.0;
 
         <div>
             <input
@@ -60,17 +61,26 @@ async fn job_search() -> Result {
                 query: $(query.get()),
                 remote_filter: $(remote_filter.get()),
                 refresh_nonce: $(refresh_nonce.get()),
+                pages: $(pages.get()),
             )
+
+            <button @click=$(|_e| pages.set(pages.get() + 1.0))>"Load more"</button>
         </div>
     }
 }
 
 #[shard]
-async fn job_results(cx: &Cx, query: String, remote_filter: String, refresh_nonce: f64) -> Result {
+async fn job_results(
+    cx: &Cx,
+    query: String,
+    remote_filter: String,
+    refresh_nonce: f64,
+    pages: f64,
+) -> Result {
     let _ = refresh_nonce; // included only to make the Refresh button re-trigger this shard
     let remote_only = remote_filter == "remote";
 
-    let jobs = match search_jobs(cx, &query, remote_only).await {
+    let jobs = match search_jobs(cx, &query, remote_only, pages as u32).await {
         Ok(jobs) => jobs,
         Err(_) => {
             return view! {
@@ -171,22 +181,31 @@ struct JobBoardResponse {
 
 // The API's own `search` param doesn't filter results (confirmed: querying it
 // directly returns the same unfiltered top-100 listings regardless of the
-// term), so we fetch the recent listings and filter locally instead.
+// term), so we fetch the recent listings and filter locally instead. `pages`
+// controls how many upstream pages (100 listings each) to pull in, driven by
+// the "Load more" button — otherwise a search would only ever see the most
+// recent 100 postings.
 async fn search_jobs(
     _cx: &Cx,
     query: &str,
     remote_only: bool,
+    pages: u32,
 ) -> anyhow::Result<Vec<JobListing>> {
-    let response: JobBoardResponse = reqwest::Client::new()
-        .get(ARBEITNOW_API)
-        .send()
-        .await?
-        .json()
-        .await?;
+    let client = reqwest::Client::new();
+    let mut listings = Vec::new();
+    for page in 1..=pages.max(1) {
+        let response: JobBoardResponse = client
+            .get(ARBEITNOW_API)
+            .query(&[("page", page)])
+            .send()
+            .await?
+            .json()
+            .await?;
+        listings.extend(response.data);
+    }
 
     let needle = query.to_lowercase();
-    Ok(response
-        .data
+    Ok(listings
         .into_iter()
         .filter(|job| !remote_only || job.remote)
         .filter(|job| {
