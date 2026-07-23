@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "gloss-dev",
+      "runtimeExecutable": "topcoat",
+      "runtimeArgs": ["dev"],
+      "port": 3000
+    }
+  ]
+}
