@@ -31,6 +31,11 @@ async fn home() -> Result {
 async fn job_search() -> Result {
     view! {
         signal query = String::new();
+        // A checkbox's `:checked` binding turned out to break the client
+        // reactive runtime entirely on interaction (confirmed: the search
+        // box stopped responding afterward too) — a `:value`-bound select
+        // uses the same binding mechanism proven to work for text input.
+        signal remote_filter = "all".to_string();
         signal refresh_nonce = 0.0;
 
         <div>
@@ -40,20 +45,32 @@ async fn job_search() -> Result {
                 :value=$(query.get())
                 @input=$(|e: Event| query.set(e.target.value))
             >
+            <select
+                :value=$(remote_filter.get())
+                @input=$(|e: Event| remote_filter.set(e.target.value))
+            >
+                <option value="all">"All jobs"</option>
+                <option value="remote">"Remote only"</option>
+            </select>
             <button @click=$(|_e| refresh_nonce.set(refresh_nonce.get() + 1.0))>
                 "Refresh"
             </button>
 
-            job_results(query: $(query.get()), refresh_nonce: $(refresh_nonce.get()))
+            job_results(
+                query: $(query.get()),
+                remote_filter: $(remote_filter.get()),
+                refresh_nonce: $(refresh_nonce.get()),
+            )
         </div>
     }
 }
 
 #[shard]
-async fn job_results(cx: &Cx, query: String, refresh_nonce: f64) -> Result {
+async fn job_results(cx: &Cx, query: String, remote_filter: String, refresh_nonce: f64) -> Result {
     let _ = refresh_nonce; // included only to make the Refresh button re-trigger this shard
+    let remote_only = remote_filter == "remote";
 
-    let jobs = match search_jobs(cx, &query).await {
+    let jobs = match search_jobs(cx, &query, remote_only).await {
         Ok(jobs) => jobs,
         Err(_) => {
             return view! {
@@ -155,7 +172,11 @@ struct JobBoardResponse {
 // The API's own `search` param doesn't filter results (confirmed: querying it
 // directly returns the same unfiltered top-100 listings regardless of the
 // term), so we fetch the recent listings and filter locally instead.
-async fn search_jobs(_cx: &Cx, query: &str) -> anyhow::Result<Vec<JobListing>> {
+async fn search_jobs(
+    _cx: &Cx,
+    query: &str,
+    remote_only: bool,
+) -> anyhow::Result<Vec<JobListing>> {
     let response: JobBoardResponse = reqwest::Client::new()
         .get(ARBEITNOW_API)
         .send()
@@ -167,6 +188,7 @@ async fn search_jobs(_cx: &Cx, query: &str) -> anyhow::Result<Vec<JobListing>> {
     Ok(response
         .data
         .into_iter()
+        .filter(|job| !remote_only || job.remote)
         .filter(|job| {
             job.title.to_lowercase().contains(&needle)
                 || job.company_name.to_lowercase().contains(&needle)
