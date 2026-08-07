@@ -4,6 +4,8 @@ Live job-search listings app, built to evaluate [Topcoat](https://github.com/tok
 
 Data source: [Arbeitnow Job Board API](https://www.arbeitnow.com/api/job-board-api) (free, no auth, updated hourly).
 
+Currently tracking Topcoat **0.5.0** and Toasty **0.9.0**.
+
 ## Features
 
 - Live search shard filtering job listings (title, company, location)
@@ -11,6 +13,7 @@ Data source: [Arbeitnow Job Board API](https://www.arbeitnow.com/api/job-board-a
 - "Load more" pagination across upstream API pages
 - Description snippets (HTML stripped, entities decoded)
 - Empty/error states
+- Tailwind styling via a shared `#[layout]`
 - Saved-jobs dashboard with per-session persistence (Toasty + SQLite) and application-status tracking
 
 ## Development
@@ -26,23 +29,33 @@ CI runs fmt, clippy, build, test, `cargo audit`, and `cargo tarpaulin` coverage 
 
 ## Topcoat findings
 
-Topcoat is brand new (v0.4.0 as of this writing) and explicitly experimental. Building a real two-page, session-aware app against it surfaced several confirmed limitations — recorded here since they weren't documented anywhere else at the time.
+Topcoat is brand new and explicitly experimental. Building a real two-page, session-aware app against it surfaced several confirmed limitations — recorded here since they weren't documented anywhere else at the time. Findings are dated by the version they were confirmed against; several were fixed in the jump from 0.4.0 → 0.5.0, re-verified directly rather than trusted from the changelog.
 
-### Confirmed bugs
+### Fixed in 0.5.0 (confirmed by re-test)
 
-- **A `:checked`-bound checkbox breaks the entire client reactive runtime.** Binding a `bool` signal to a checkbox via `:checked` + `@change`/`@input` doesn't just fail silently — after one interaction, *all* reactivity on the page stops working, including unrelated text inputs that worked fine before. Reproduced repeatedly, with and without a page reload in between. Worked around by using a `<select>` bound via `:value` instead (the same mechanism proven to work for text search), converting the string value to a bool server-side.
-- **`#[layout]` fails to compile when wrapping more than one `#[page]`.** Nesting two or more `#[page]` routes under a single `#[layout]` produces `expected Result<View, Error>, found Pin<Box<dyn Future<...>>>` — reproduced identically whether routes are found via `.discover()` or registered explicitly via `.layout()/.page()/.route()`. Topcoat's own `tailwind` example only has one page, so it never exercises this path. Workaround: don't use `#[layout]` with more than one page; duplicate the `<head>`/shell markup per page instead (or factor shared bits into a plain `#[component]`, not a `#[layout]`).
-- **Tailwind's generated stylesheet asset fails to resolve at runtime**, even in a minimal single-call-site setup: `build.rs` correctly runs the Tailwind CLI and produces correct CSS (verified by inspecting the file directly — it has every class we used), but `AssetBundle::load()` never registers it (confirmed via `target/assets/manifest.toml`, which only ever lists the runtime JS bundle, never the CSS). Result: `topcoat::tailwind::stylesheet!()` panics ("failed to resolve asset ... in app context's asset bundle") on every request. Unresolved — we reverted the Tailwind integration rather than ship broken styling.
-- **`toasty::Db::push_schema()` isn't idempotent.** It always issues `CREATE TABLE`, so any restart against an existing SQLite file panics with "table already exists" unless the app catches and ignores that specific error itself (this is actually documented behavior — "For a database that already has data, use migrations instead" — just easy to miss).
+- **`#[layout]` wrapping more than one `#[page]` now compiles and renders correctly.** On 0.4.0 this failed with `expected Result<View, Error>, found Pin<Box<dyn Future<...>>>`. Re-tested on 0.5.0 with our actual two-page app (not just a toy repro): compiles clean, and `curl` against both `/` and `/dashboard` confirms both render through the shared layout with the correct `<head>`. Matches the changelog's "Layouts now receive rendered `Result` instead of `Slot` futures."
+- **Tailwind's generated stylesheet asset now resolves at runtime.** On 0.4.0, `topcoat::tailwind::stylesheet!()` panicked ("failed to resolve asset ... in app context's asset bundle") on every request, even though `build.rs` correctly generated the CSS on disk — `AssetBundle::load()` just never registered it. Re-tested on 0.5.0: `curl` confirms the `<link>` tag renders, the CSS asset serves `200`, and it contains our actual utility classes. Full styling is back in the app.
+- **WebSocket and SSE support landed** (`topcoat::datastar`, per the 0.5.0 changelog) — previously confirmed absent via `docs.rs`'s "Roadmap" section on 0.4.0. Not yet integrated into Gloss.
 
-### Confirmed absent (not just undocumented)
+### Still open / unverified
 
-- **No client-side debounce/timer primitive.** Event-closure bodies (`@input=$(...)`, `@click=$(...)`) are parsed by a restricted grammar that only accepts single-identifier call paths, and the callee must implement a `Surrogated` trait — in practice this means signal methods (`.get()`/`.set()`) and `#[procedure]` (server round-trip) calls only. A plain async helper wrapping `gloo-timers` compiles for native but the macro rejects even a bare `fn(f64)` call with a trait-bound error (`Surrogated` not implemented). There's no way to delay a signal update on the client without a server round-trip, which defeats the purpose of debouncing.
-- **No WebSocket/SSE support** as of v0.4.0 — confirmed via `docs.rs`, both are listed under "Roadmap." The `tungstenite`/`tokio-tungstenite` dependencies visible in Topcoat's own `Cargo.toml` are internal dev-server hot-reload plumbing, not an app-facing API.
+- **The `:checked`-bound checkbox bug is unverified on 0.5.0.** On 0.4.0 it was reproducible and severe: after one interaction with a `:checked`-bound checkbox, *all* client reactivity broke, including unrelated text inputs. This is a browser/JS runtime bug, not a compile-time one, so re-confirming it needs an actual browser — unavailable in the session where the 0.5.0 upgrade happened. The working `<select>`-based workaround (bound via `:value`, same mechanism proven reliable for text search) is left in place rather than risk reintroducing it unverified.
+- **`toasty::Db::push_schema()` is still not idempotent** as of Toasty 0.9.0 — no changelog entry across 0.6.0–0.9.0 mentions it. It always issues `CREATE TABLE`, so a restart against an existing SQLite file panics with "table already exists" unless the app catches and ignores that specific error itself. This is documented, intended behavior ("For a database that already has data, use migrations instead"), not a bug — just easy to miss.
+- **No client-side debounce/timer primitive**, last confirmed on 0.4.0. Event-closure bodies (`@input=$(...)`, `@click=$(...)`) are parsed by a restricted grammar that only accepts single-identifier call paths, and the callee must implement a `Surrogated` trait — in practice, signal methods and `#[procedure]` (server round-trip) calls only. Not re-tested on 0.5.0; the new signal shorthands (`toggle`, `increment`, `decrement`, `push_str`) don't appear to add a timer/delay primitive based on the changelog, but this wasn't directly re-verified.
 
 ### Data-source gotcha (not a Topcoat issue)
 
 - **Arbeitnow's own `?search=` query param doesn't filter results** — querying it directly with different terms returns the identical unfiltered top-100 listings every time (verified with `curl`). We fetch the page(s) and filter client-side in Rust instead.
+
+### API churn between 0.4.0 → 0.5.0
+
+Not bugs, just breaking changes worth knowing about if you're upgrading an existing Topcoat app:
+
+- `router::Form` → `router::content::Form`
+- `router::{SeeOther, see_other}` → `router::error::{SeeOther, see_other}`
+- `session::Config` → `session::SessionConfig`
+- The reference examples switched `#[path_param(error = ...)] struct Foo(u64);` to a `path_param!(foo: u64, error = ...)` macro form, but the old attribute-macro form still compiles and works — we kept it rather than chase the new macro's import path.
+- `topcoat-tailwind` briefly failed to resolve via `cargo build` even after `topcoat` itself updated to 0.5.0 on crates.io — `cargo update` fixed it (stale local index).
 
 ### What worked well
 

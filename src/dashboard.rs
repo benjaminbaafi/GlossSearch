@@ -3,7 +3,11 @@ use toasty::Db;
 use topcoat::{
     Result,
     context::{Cx, app_context},
-    router::{Form, SeeOther, page, path_param, route, see_other},
+    router::{
+        content::Form,
+        error::{SeeOther, see_other},
+        page, path_param, route,
+    },
     session,
     view::view,
 };
@@ -58,46 +62,52 @@ async fn dashboard(cx: &Cx) -> Result {
     };
 
     view! {
-        <!DOCTYPE html>
-        <html>
-            <head>
-                <title>"Gloss — Dashboard"</title>
-                topcoat::dev::script()
-                topcoat::runtime::script()
-            </head>
-            <body>
-                <h1>"Dashboard"</h1>
-                <nav><a href="/">"Back to search"</a></nav>
+        <h1 class="text-2xl font-bold">"Dashboard"</h1>
+        <nav class="mb-6">
+            <a href="/" class="text-blue-600 hover:underline">"Back to search"</a>
+        </nav>
 
-                if jobs.is_empty() {
-                    <p>"No saved jobs yet."</p>
-                } else {
-                    <ul>
-                        for job in jobs {
-                            <li>
-                                <a href=(&job.url)>(&job.title)</a>
-                                " — " (&job.company_name)
-                                " (" (&job.location) ")"
+        if jobs.is_empty() {
+            <p class="text-gray-500">"No saved jobs yet."</p>
+        } else {
+            <ul class="flex flex-col gap-4">
+                for job in jobs {
+                    <li class="rounded border border-gray-200 bg-white p-4 shadow-sm">
+                        <a href=(&job.url) class="font-semibold text-blue-600 hover:underline">
+                            (&job.title)
+                        </a>
+                        <span class="text-gray-600">
+                            " — " (&job.company_name) " (" (&job.location) ")"
+                        </span>
 
-                                <form method="post" action=(("/saved-jobs/", job.id, "/status"))>
-                                    <select name="status" onchange="this.form.submit()">
-                                        <option value="saved" selected=(job.status == "saved")>"Saved"</option>
-                                        <option value="applied" selected=(job.status == "applied")>"Applied"</option>
-                                        <option value="interviewing" selected=(job.status == "interviewing")>"Interviewing"</option>
-                                        <option value="rejected" selected=(job.status == "rejected")>"Rejected"</option>
-                                        <option value="offer" selected=(job.status == "offer")>"Offer"</option>
-                                    </select>
-                                </form>
+                        <div class="mt-2 flex items-center gap-2">
+                            <form method="post" action=(("/saved-jobs/", job.id, "/status"))>
+                                <select
+                                    name="status"
+                                    class="rounded border border-gray-300 px-2 py-1 text-sm"
+                                    onchange="this.form.submit()"
+                                >
+                                    <option value="saved" selected=(job.status == "saved")>"Saved"</option>
+                                    <option value="applied" selected=(job.status == "applied")>"Applied"</option>
+                                    <option value="interviewing" selected=(job.status == "interviewing")>"Interviewing"</option>
+                                    <option value="rejected" selected=(job.status == "rejected")>"Rejected"</option>
+                                    <option value="offer" selected=(job.status == "offer")>"Offer"</option>
+                                </select>
+                            </form>
 
-                                <form method="post" action=(("/saved-jobs/", job.id, "/delete"))>
-                                    <button type="submit">"remove"</button>
-                                </form>
-                            </li>
-                        }
-                    </ul>
+                            <form method="post" action=(("/saved-jobs/", job.id, "/delete"))>
+                                <button
+                                    type="submit"
+                                    class="rounded bg-red-50 px-2 py-1 text-sm text-red-600 hover:bg-red-100"
+                                >
+                                    "remove"
+                                </button>
+                            </form>
+                        </div>
+                    </li>
                 }
-            </body>
-        </html>
+            </ul>
+        }
     }
 }
 

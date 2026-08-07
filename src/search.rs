@@ -11,19 +11,11 @@ const ARBEITNOW_API: &str = "https://www.arbeitnow.com/api/job-board-api";
 #[page("/")]
 async fn home() -> Result {
     view! {
-        <!DOCTYPE html>
-        <html>
-            <head>
-                <title>"Gloss"</title>
-                topcoat::dev::script()
-                topcoat::runtime::script()
-            </head>
-            <body>
-                <h1>"Gloss"</h1>
-                <nav><a href="/dashboard">"Dashboard"</a></nav>
-                job_search()
-            </body>
-        </html>
+        <h1 class="text-2xl font-bold">"Gloss"</h1>
+        <nav class="mb-6">
+            <a href="/dashboard" class="text-blue-600 hover:underline">"Dashboard"</a>
+        </nav>
+        job_search()
     }
 }
 
@@ -35,27 +27,36 @@ async fn job_search() -> Result {
         // reactive runtime entirely on interaction (confirmed: the search
         // box stopped responding afterward too) — a `:value`-bound select
         // uses the same binding mechanism proven to work for text input.
+        // Unverified whether topcoat 0.5.0 still has this issue (no browser
+        // tool available when re-testing against this version).
         signal remote_filter = "all".to_string();
         signal refresh_nonce = 0.0;
         signal pages = 1.0;
 
         <div>
-            <input
-                type="text"
-                placeholder="Search jobs..."
-                :value=$(query.get())
-                @input=$(|e: Event| query.set(e.target.value))
-            >
-            <select
-                :value=$(remote_filter.get())
-                @input=$(|e: Event| remote_filter.set(e.target.value))
-            >
-                <option value="all">"All jobs"</option>
-                <option value="remote">"Remote only"</option>
-            </select>
-            <button @click=$(|_e| refresh_nonce.set(refresh_nonce.get() + 1.0))>
-                "Refresh"
-            </button>
+            <div class="flex gap-2 mb-6">
+                <input
+                    type="text"
+                    placeholder="Search jobs..."
+                    class="flex-1 rounded border border-gray-300 px-3 py-2"
+                    :value=$(query.get())
+                    @input=$(|e: Event| query.set(e.target.value))
+                >
+                <select
+                    class="rounded border border-gray-300 px-3 py-2"
+                    :value=$(remote_filter.get())
+                    @input=$(|e: Event| remote_filter.set(e.target.value))
+                >
+                    <option value="all">"All jobs"</option>
+                    <option value="remote">"Remote only"</option>
+                </select>
+                <button
+                    class="rounded bg-gray-200 px-3 py-2 hover:bg-gray-300"
+                    @click=$(|_e| refresh_nonce.set(refresh_nonce.get() + 1.0))
+                >
+                    "Refresh"
+                </button>
+            </div>
 
             job_results(
                 query: $(query.get()),
@@ -64,7 +65,12 @@ async fn job_search() -> Result {
                 pages: $(pages.get()),
             )
 
-            <button @click=$(|_e| pages.set(pages.get() + 1.0))>"Load more"</button>
+            <button
+                class="mt-4 rounded bg-gray-200 px-3 py-2 hover:bg-gray-300"
+                @click=$(|_e| pages.set(pages.get() + 1.0))
+            >
+                "Load more"
+            </button>
         </div>
     }
 }
@@ -84,39 +90,53 @@ async fn job_results(
         Ok(jobs) => jobs,
         Err(_) => {
             return view! {
-                <p>"Something went wrong loading results. Try again."</p>
+                <p class="text-red-600">"Something went wrong loading results. Try again."</p>
             };
         }
     };
 
     if jobs.is_empty() {
-        return view! { <p>"No jobs found for \"" (query) "\"."</p> };
+        return view! {
+            <p class="text-gray-500">"No jobs found for \"" (query) "\"."</p>
+        };
     }
 
     view! {
-        <ul>
+        <ul class="flex flex-col gap-4">
             for job in jobs {
-                <li>
-                    <a href=(&job.url)>(&job.title)</a>
-                    " — " (&job.company_name)
-                    " (" (&job.location) ")"
-                    if job.remote {
-                        " · Remote"
-                    }
-                    if !job.job_types.is_empty() {
-                        " · " (job.job_types.join(", "))
-                    }
+                <li class="rounded border border-gray-200 bg-white p-4 shadow-sm">
+                    <a href=(&job.url) class="font-semibold text-blue-600 hover:underline">
+                        (&job.title)
+                    </a>
+                    <span class="text-gray-600">
+                        " — " (&job.company_name) " (" (&job.location) ")"
+                        if job.remote {
+                            " · Remote"
+                        }
+                        if !job.job_types.is_empty() {
+                            " · " (job.job_types.join(", "))
+                        }
+                    </span>
                     if !job.tags.is_empty() {
-                        <div>"Tags: " (job.tags.join(", "))</div>
+                        <div class="mt-1 text-sm text-gray-500">
+                            "Tags: " (job.tags.join(", "))
+                        </div>
                     }
-                    <p>(description_snippet(&job.description, 200))</p>
+                    <p class="mt-2 text-sm text-gray-700">
+                        (description_snippet(&job.description, 200))
+                    </p>
 
-                    <form method="post" action="/saved-jobs">
+                    <form method="post" action="/saved-jobs" class="mt-2">
                         <input type="hidden" name="title" value=(&job.title)>
                         <input type="hidden" name="company_name" value=(&job.company_name)>
                         <input type="hidden" name="location" value=(&job.location)>
                         <input type="hidden" name="url" value=(&job.url)>
-                        <button type="submit">"save"</button>
+                        <button
+                            type="submit"
+                            class="rounded bg-blue-600 px-3 py-1 text-sm text-white hover:bg-blue-700"
+                        >
+                            "save"
+                        </button>
                     </form>
                 </li>
             }

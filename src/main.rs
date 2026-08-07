@@ -1,4 +1,5 @@
 mod dashboard;
+mod head;
 mod search;
 
 use toasty::Db;
@@ -6,7 +7,7 @@ use topcoat::{
     asset::{AssetBundle, RouterBuilderAssetExt},
     cookie::RouterBuilderCookieExt,
     router::{Router, RouterBuilderDiscoverExt},
-    session::{self, RouterBuilderSessionExt},
+    session::{RouterBuilderSessionExt, SessionConfig},
 };
 
 #[tokio::main]
@@ -31,7 +32,7 @@ async fn main() {
         Router::builder()
             .assets(AssetBundle::load().unwrap())
             .cookies()
-            .sessions(session::Config::default())
+            .sessions(SessionConfig::default())
             .app_context(db)
             .discover()
             .build(),

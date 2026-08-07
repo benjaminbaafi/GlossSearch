@@ -4,9 +4,12 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-topcoat = "0.4"
+topcoat = { version = "0.5", features = ["tailwind"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 reqwest = { version = "0.12", features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 anyhow = "1"
-toasty = { version = "0.8", features = ["sqlite"] }
+toasty = { version = "0.9", features = ["sqlite"] }
+
+[build-dependencies]
+topcoat = { version = "0.5", default-features = false, features = ["tailwind"] }
